@@ -530,6 +530,10 @@ static void copilot_request_complete(GObject *source, GAsyncResult *result, gpoi
     CopilotState *state = user_data;
     state->request_inflight = FALSE;
     gtk_widget_set_sensitive(GTK_WIDGET(state->send_button), TRUE);
+    if (state->prompt_entry)
+        gtk_widget_set_sensitive(GTK_WIDGET(state->prompt_entry), TRUE);
+    if (state->selection_toggle)
+        gtk_widget_set_sensitive(GTK_WIDGET(state->selection_toggle), TRUE);
     g_clear_object(&state->cancellable);
 
     GError *error = NULL;
@@ -742,6 +746,10 @@ static void copilot_start_request(CopilotState *state)
 
     state->request_inflight = TRUE;
     gtk_widget_set_sensitive(GTK_WIDGET(state->send_button), FALSE);
+    if (state->prompt_entry)
+        gtk_widget_set_sensitive(GTK_WIDGET(state->prompt_entry), FALSE);
+    if (state->selection_toggle)
+        gtk_widget_set_sensitive(GTK_WIDGET(state->selection_toggle), FALSE);
     copilot_set_status(state, "Waiting for assistant response...");
 }
 
