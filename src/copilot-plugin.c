@@ -12,6 +12,7 @@
 #define COPILOT_DEFAULT_MODEL "gemini-1.5-flash"
 #define COPILOT_DEFAULT_SYSTEM_PROMPT "You are an AI pair-programmer integrated with the Geany text editor. Respond with clear, concise guidance."
 #define COPILOT_GEMINI_DEFAULT_ENDPOINT "https://generativelanguage.googleapis.com/v1beta"
+#define COPILOT_HTTP_USER_AGENT "Geany Copilot/0.1.0"
 
 typedef struct
 {
@@ -49,6 +50,7 @@ typedef struct
 {
     gchar *endpoint;
     GBytes *body;
+    SoupSession *session;
 } CopilotRequest;
 
 typedef struct
@@ -82,6 +84,7 @@ typedef struct
 
     GCancellable *cancellable;
     gboolean request_inflight;
+    SoupSession *session;
 } CopilotState;
 
 static void copilot_message_free(CopilotMessage *message)
@@ -110,6 +113,8 @@ static void copilot_request_free(CopilotRequest *request)
     g_free(request->endpoint);
     if (request->body)
         g_bytes_unref(request->body);
+    if (request->session)
+        g_object_unref(request->session);
     g_free(request);
 }
 
@@ -443,6 +448,19 @@ static CopilotRequest *copilot_request_create(CopilotState *state, gchar *payloa
 
     gsize payload_len = strlen(payload);
     request->body = g_bytes_new_take(payload, payload_len);
+    if (state->session)
+    {
+        request->session = g_object_ref(state->session);
+    }
+    else
+    {
+        request->session = soup_session_new();
+        if (request->session)
+            g_object_set(request->session,
+                         "timeout", 30,
+                         "user-agent", COPILOT_HTTP_USER_AGENT,
+                         NULL);
+    }
 
     const gchar *base = (state->config.endpoint && *state->config.endpoint) ?
                            state->config.endpoint :
@@ -461,11 +479,16 @@ static void copilot_request_worker(GTask *task, gpointer source_object, gpointer
     CopilotRequest *request = task_data;
     GError *error = NULL;
 
-    SoupSession *session = soup_session_new();
+    SoupSession *session = request->session;
+    if (!session)
+    {
+        g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_FAILED, "HTTP session unavailable");
+        return;
+    }
+
     SoupMessage *message = soup_message_new("POST", request->endpoint);
     if (!message)
     {
-        g_object_unref(session);
         g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_FAILED, "Failed to create HTTP request");
         return;
     }
@@ -479,7 +502,6 @@ static void copilot_request_worker(GTask *task, gpointer source_object, gpointer
     if (error)
     {
         g_object_unref(message);
-        g_object_unref(session);
         g_task_return_error(task, error);
         return;
     }
@@ -490,7 +512,6 @@ static void copilot_request_worker(GTask *task, gpointer source_object, gpointer
     response->body = body;
 
     g_object_unref(message);
-    g_object_unref(session);
 
     g_task_return_pointer(task, response, (GDestroyNotify) copilot_response_free);
 }
@@ -890,6 +911,12 @@ static gboolean copilot_init(GeanyPlugin *plugin, gpointer pdata)
     CopilotState *state = g_new0(CopilotState, 1);
     state->plugin = plugin;
     state->geany_data = plugin->geany_data;
+    state->session = soup_session_new();
+    if (state->session)
+        g_object_set(state->session,
+                     "timeout", 30,
+                     "user-agent", COPILOT_HTTP_USER_AGENT,
+                     NULL);
     state->messages = g_ptr_array_new_with_free_func((GDestroyNotify) copilot_message_free);
     copilot_config_init_defaults(&state->config);
     copilot_load_config(state);
@@ -954,6 +981,8 @@ static void copilot_cleanup(GeanyPlugin *plugin, gpointer pdata)
     if (state->messages)
         g_ptr_array_free(state->messages, TRUE);
     g_free(state->last_code_block);
+    if (state->session)
+        g_object_unref(state->session);
     g_free(state);
 }
 
