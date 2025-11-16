@@ -553,8 +553,79 @@ static void copilot_request_complete(GObject *source, GAsyncResult *result, gpoi
     g_autofree gchar *body_text = copilot_bytes_to_string(response->body);
     if (response->status < 200 || response->status >= 300)
     {
-        copilot_set_status(state, "HTTP %u %s", response->status, response->reason ? response->reason : "");
-        copilot_append_chat(state, "Error", body_text ? body_text : "No response body");
+        const gchar *fallback_body = (body_text && *body_text) ? body_text : "No response body";
+        gboolean handled = FALSE;
+
+        if (body_text && *body_text)
+        {
+            JsonParser *error_parser = json_parser_new();
+            if (json_parser_load_from_data(error_parser, body_text, -1, NULL))
+            {
+                JsonNode *error_root = json_parser_get_root(error_parser);
+                if (JSON_NODE_HOLDS_OBJECT(error_root))
+                {
+                    JsonObject *root_obj = json_node_get_object(error_root);
+                    if (json_object_has_member(root_obj, "error"))
+                    {
+                        JsonObject *error_obj = json_object_get_object_member(root_obj, "error");
+                        if (error_obj)
+                        {
+                            const gchar *message = NULL;
+                            const gchar *status_token = NULL;
+                            gint code_value = 0;
+                            gboolean have_code = FALSE;
+
+                            if (json_object_has_member(error_obj, "message"))
+                                message = json_object_get_string_member(error_obj, "message");
+                            if (json_object_has_member(error_obj, "status"))
+                                status_token = json_object_get_string_member(error_obj, "status");
+                            if (json_object_has_member(error_obj, "code"))
+                            {
+                                JsonNode *code_node = json_object_get_member(error_obj, "code");
+                                if (code_node && JSON_NODE_HOLDS_VALUE(code_node))
+                                {
+                                    code_value = (gint) json_node_get_int(code_node);
+                                    have_code = TRUE;
+                                }
+                            }
+
+                            if (message || status_token || have_code)
+                            {
+                                handled = TRUE;
+                                g_autofree gchar *status_line = NULL;
+                                if (status_token && have_code)
+                                    status_line = g_strdup_printf("Gemini error %s (%d)", status_token, code_value);
+                                else if (status_token)
+                                    status_line = g_strdup_printf("Gemini error %s", status_token);
+                                else if (have_code)
+                                    status_line = g_strdup_printf("Gemini error (%d)", code_value);
+                                else
+                                    status_line = g_strdup("Gemini error");
+
+                                if (message && *message)
+                                {
+                                    copilot_set_status(state, "%s: %s", status_line, message);
+                                    copilot_append_chat(state, "Error", message);
+                                }
+                                else
+                                {
+                                    copilot_set_status(state, "%s", status_line);
+                                    copilot_append_chat(state, "Error", fallback_body);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            g_object_unref(error_parser);
+        }
+
+        if (!handled)
+        {
+            copilot_set_status(state, "HTTP %u %s", response->status, response->reason ? response->reason : "");
+            copilot_append_chat(state, "Error", fallback_body);
+        }
+
         copilot_response_free(response);
         return;
     }
