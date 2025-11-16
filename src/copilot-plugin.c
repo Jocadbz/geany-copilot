@@ -265,23 +265,37 @@ static void copilot_update_code_actions(CopilotState *state, const gchar *conten
 
     if (content)
     {
-        const gchar *search = content;
-        const gchar *best_start = NULL;
-        const gchar *best_end = NULL;
-        while ((search = strstr(search, "```")) != NULL)
+        GString *collected = g_string_new(NULL);
+        const gchar *cursor = content;
+        while (cursor && *cursor)
         {
-            const gchar *block_start = strchr(search + 3, '\n');
+            const gchar *fence_open = strstr(cursor, "```");
+            if (!fence_open)
+                break;
+
+            const gchar *block_start = strchr(fence_open + 3, '\n');
             if (!block_start)
                 break;
-            const gchar *closing = strstr(block_start + 1, "```");
-            if (!closing)
+
+            const gchar *fence_close = strstr(block_start + 1, "```");
+            if (!fence_close)
                 break;
-            best_start = block_start + 1;
-            best_end = closing;
-            search = closing + 3;
+
+            gsize block_len = (gsize) (fence_close - (block_start + 1));
+            if (block_len > 0)
+            {
+                if (collected->len > 0)
+                    g_string_append(collected, "\n\n");
+                g_string_append_len(collected, block_start + 1, block_len);
+            }
+
+            cursor = fence_close + 3;
         }
-        if (best_start && best_end && best_end > best_start)
-            state->last_code_block = g_strndup(best_start, (gssize) (best_end - best_start));
+
+        if (collected->len > 0)
+            state->last_code_block = g_string_free(collected, FALSE);
+        else
+            g_string_free(collected, TRUE);
     }
 
     gboolean has_code = state->last_code_block != NULL && *state->last_code_block;
