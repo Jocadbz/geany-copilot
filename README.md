@@ -17,7 +17,6 @@ Geany Copilot is an experimental plugin that brings AI-assisted coding workflows
 
 ### Dependencies
 
-- Geany development headers (`libgeany-dev` or `geany-devel` depending on the distribution)
 - GTK 3 headers (pulled automatically with the Geany headers)
 - Libsoup 3 (`libsoup-3.0-dev`)
 - Json-GLib (`libjson-glib-dev`)
@@ -73,15 +72,3 @@ The configuration is stored in:
 - Use the vertical action strip (Clear, Replace, Insert) beneath the prompt to reset the chat or apply AI-generated code at the cursor.
 - Use the context toolbar to send the current selection, explain highlighted code, or request edits.
 - When the assistant returns a code block, click **Insert** to drop it at the current cursor position or **Replace Selection** to overwrite highlighted text.
-
-## Extending the integration
-
-The plugin is intentionally designed for experimentation:
-
-- Responses are stored as structured JSON, making it straightforward to add diff parsing or richer automation.
-- The networking layer uses Libsoup's async API, so streaming support can be added by handling chunked transfers.
-- Keybindings are registered through Geany's keybinding subsystem and can be extended or rebound by users.
-
-## License
-
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
